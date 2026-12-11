@@ -63,6 +63,30 @@ public class ApiSettingsTests
         Assert.AreEqual(ApiSettings.LiveMinCommunicationWaitSeconds, ApiSettings.ResolveMinCommunicationWaitSeconds(1));
 
     [TestMethod]
+    public void LiveDefaultCfgSettings_NotConfigured_DefaultTo10_3_3()
+    {
+        Assert.AreEqual(10, ApiSettings.LiveDefaultCfgInitialWaitSeconds);
+        Assert.AreEqual(3, ApiSettings.LiveDefaultCfgMaxAttempts);
+        Assert.AreEqual(3, ApiSettings.LiveDefaultCfgRetryIntervalSeconds);
+    }
+
+    [TestMethod]
+    public void ResolveCfgSettings_NoOverride_ReturnConfiguredDefaults()
+    {
+        Assert.AreEqual(ApiSettings.LiveDefaultCfgInitialWaitSeconds, ApiSettings.ResolveCfgInitialWaitSeconds(null));
+        Assert.AreEqual(ApiSettings.LiveDefaultCfgMaxAttempts, ApiSettings.ResolveCfgMaxAttempts(null));
+        Assert.AreEqual(ApiSettings.LiveDefaultCfgRetryIntervalSeconds, ApiSettings.ResolveCfgRetryIntervalSeconds(null));
+    }
+
+    [TestMethod]
+    public void ResolveCfgSettings_OverrideProvided_ReturnsOverride()
+    {
+        Assert.AreEqual(7, ApiSettings.ResolveCfgInitialWaitSeconds(7));
+        Assert.AreEqual(4, ApiSettings.ResolveCfgMaxAttempts(4));
+        Assert.AreEqual(5, ApiSettings.ResolveCfgRetryIntervalSeconds(5));
+    }
+
+    [TestMethod]
     public void ResolveMinimumFrames_NoOverride_ReturnsConfiguredDefault() =>
         Assert.AreEqual(ApiSettings.DefaultMinimumFrames, ApiSettings.ResolveMinimumFrames(null));
 

@@ -132,7 +132,10 @@ public class LiveConnectionTesterController : ApiController
             DeviceIdCode = request.DeviceIdCode,
             FrameRate = request.FrameRate ?? ApiSettings.LiveDefaultFrameRate,
             MinCommunicationWaitSeconds = ApiSettings.ResolveMinCommunicationWaitSeconds(request.MinCommunicationWaitSeconds),
-            CaptureDurationSeconds = ApiSettings.ResolveCaptureDurationSeconds(request.CaptureDurationSeconds)
+            CaptureDurationSeconds = ApiSettings.ResolveCaptureDurationSeconds(request.CaptureDurationSeconds),
+            CfgInitialWaitSeconds = ApiSettings.ResolveCfgInitialWaitSeconds(request.CfgInitialWaitSeconds),
+            CfgMaxAttempts = ApiSettings.ResolveCfgMaxAttempts(request.CfgMaxAttempts),
+            CfgRetryIntervalSeconds = ApiSettings.ResolveCfgRetryIntervalSeconds(request.CfgRetryIntervalSeconds)
         };
 
         try

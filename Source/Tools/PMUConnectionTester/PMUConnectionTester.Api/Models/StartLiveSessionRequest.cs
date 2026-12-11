@@ -13,6 +13,26 @@ public class StartLiveSessionRequest
     public int? CaptureDurationSeconds { get; set; }
 
     /// <summary>
+    /// Seconds to wait for a spontaneous Configuration Frame before forcing the "Send Configuration
+    /// Frame" command. Falls back to the configured default when omitted.
+    /// </summary>
+    [Range(1, 60)]
+    public int? CfgInitialWaitSeconds { get; set; }
+
+    /// <summary>
+    /// Maximum number of "Send Configuration Frame" attempts. Falls back to the configured default when omitted.
+    /// </summary>
+    [Range(1, 10)]
+    public int? CfgMaxAttempts { get; set; }
+
+    /// <summary>
+    /// Seconds to wait for the Configuration Frame after each send, before the next attempt. Falls back
+    /// to the configured default when omitted.
+    /// </summary>
+    [Range(1, 30)]
+    public int? CfgRetryIntervalSeconds { get; set; }
+
+    /// <summary>
     /// idCode of the target device.
     /// </summary>
     public ushort DeviceIdCode { get; set; }

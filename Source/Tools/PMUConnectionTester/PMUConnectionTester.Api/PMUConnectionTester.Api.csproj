@@ -157,6 +157,8 @@
     <Compile Include="Models\ConfigurationInfo.cs" />
     <Compile Include="Models\DataMetrics.cs" />
     <Compile Include="Models\LiveSessionStep.cs" />
+    <Compile Include="Models\LiveSessionFailureKind.cs" />
+    <Compile Include="Models\CfgReceiveMode.cs" />
     <Compile Include="Models\LiveSessionStatus.cs" />
     <Compile Include="Models\StartLiveSessionRequest.cs" />
     <Compile Include="Models\LiveSessionDto.cs" />

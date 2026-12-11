@@ -20,6 +20,7 @@ internal class LiveSession
     public PmuConfigurationDto Configuration { get; private set; }
     public DateTime CreatedAt { get; } = DateTime.UtcNow;
     public string ErrorMessage { get; private set; }
+    public LiveSessionFailureKind? FailureKind { get; private set; }
     public DateTime? FinishedAt { get; private set; }
     public List<PmuMeasurementSeriesDto> MeasurementSeries { get; private set; }
 
@@ -27,6 +28,8 @@ internal class LiveSession
     /// Parser driving this session's capture - held so <see cref="Cancel"/> can stop it immediately.
     /// </summary>
     public MultiProtocolFrameParser Parser { get; set; }
+
+    public CfgReceiveMode? ReceiveMode { get; private set; }
 
     public Guid SessionId { get; } = Guid.NewGuid();
 
@@ -112,15 +115,22 @@ internal class LiveSession
         }
     }
 
-    public void Fail(LiveSessionStep step, string errorMessage)
+    public void Fail(LiveSessionStep step, string errorMessage, LiveSessionFailureKind? failureKind = null)
     {
         lock (_gate)
         {
             Step = step;
             Status = LiveSessionStatus.Erro;
             ErrorMessage = errorMessage;
+            FailureKind = failureKind;
             FinishedAt = DateTime.UtcNow;
         }
+    }
+
+    public void SetReceiveMode(CfgReceiveMode receiveMode)
+    {
+        lock (_gate)
+            ReceiveMode = receiveMode;
     }
 
     public bool IsFinished()
@@ -145,6 +155,8 @@ internal class LiveSession
                 Step = Step,
                 Status = Status,
                 ErrorMessage = ErrorMessage,
+                FailureKind = FailureKind,
+                ReceiveMode = ReceiveMode,
                 StartedAt = CreatedAt,
                 FinishedAt = FinishedAt
             };

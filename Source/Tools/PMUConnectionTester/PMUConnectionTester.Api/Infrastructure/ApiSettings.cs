@@ -29,6 +29,21 @@ internal static class ApiSettings
     public static int LiveMinCommunicationWaitSeconds { get; } = ReadInt("LiveMinCommunicationWaitSeconds", 60);
 
     /// <summary>
+    /// Default seconds to wait for a spontaneous Configuration Frame before forcing the send command.
+    /// </summary>
+    public static int LiveDefaultCfgInitialWaitSeconds { get; } = ReadInt("LiveDefaultCfgInitialWaitSeconds", 10);
+
+    /// <summary>
+    /// Default maximum number of "Send Configuration Frame" attempts.
+    /// </summary>
+    public static int LiveDefaultCfgMaxAttempts { get; } = ReadInt("LiveDefaultCfgMaxAttempts", 3);
+
+    /// <summary>
+    /// Default seconds to wait for the Configuration Frame after each send attempt.
+    /// </summary>
+    public static int LiveDefaultCfgRetryIntervalSeconds { get; } = ReadInt("LiveDefaultCfgRetryIntervalSeconds", 3);
+
+    /// <summary>
     /// How long a finished/errored live session remains queryable before it's swept from the
     /// session store.
     /// </summary>
@@ -49,6 +64,25 @@ internal static class ApiSettings
     /// </summary>
     public static int ResolveMinCommunicationWaitSeconds(int? requestedSeconds) =>
         Math.Max(requestedSeconds ?? LiveMinCommunicationWaitSeconds, LiveMinCommunicationWaitSeconds);
+
+    /// <summary>
+    /// Resolves the per-request initial wait for a spontaneous Configuration Frame (range already
+    /// enforced by the request model).
+    /// </summary>
+    public static int ResolveCfgInitialWaitSeconds(int? requestedSeconds) =>
+        Math.Max(1, requestedSeconds ?? LiveDefaultCfgInitialWaitSeconds);
+
+    /// <summary>
+    /// Resolves the per-request maximum number of "Send Configuration Frame" attempts.
+    /// </summary>
+    public static int ResolveCfgMaxAttempts(int? requestedAttempts) =>
+        Math.Max(1, requestedAttempts ?? LiveDefaultCfgMaxAttempts);
+
+    /// <summary>
+    /// Resolves the per-request wait between "Send Configuration Frame" attempts.
+    /// </summary>
+    public static int ResolveCfgRetryIntervalSeconds(int? requestedSeconds) =>
+        Math.Max(1, requestedSeconds ?? LiveDefaultCfgRetryIntervalSeconds);
 
     public static int ResolveMinimumFrames(int? requestedMinimumFrames) =>
         requestedMinimumFrames ?? DefaultMinimumFrames;

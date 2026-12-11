@@ -18,6 +18,22 @@ internal class LiveCaptureRequest
     public bool AutoRepeat { get; set; }
 
     public int CaptureDurationSeconds { get; set; }
+
+    /// <summary>
+    /// Seconds to wait for a spontaneous Configuration Frame before forcing the send command.
+    /// </summary>
+    public int CfgInitialWaitSeconds { get; set; } = 10;
+
+    /// <summary>
+    /// Maximum number of "Send Configuration Frame" attempts.
+    /// </summary>
+    public int CfgMaxAttempts { get; set; } = 3;
+
+    /// <summary>
+    /// Seconds to wait for the Configuration Frame after each send attempt.
+    /// </summary>
+    public int CfgRetryIntervalSeconds { get; set; } = 3;
+
     public string ConnectionString { get; set; }
     public ushort DeviceIdCode { get; set; }
     public int FrameRate { get; set; }

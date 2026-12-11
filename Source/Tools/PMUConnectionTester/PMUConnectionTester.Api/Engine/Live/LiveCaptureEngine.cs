@@ -23,17 +23,27 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
 
         CancellationToken cancellationToken = session.CancellationSource.Token;
         ManualResetEventSlim phaseGate = new(false);
+
+        // Latches for the phases that follow the connection. Each one is set by a parser event and
+        // never reset, so an event that fires before the engine starts waiting is not lost.
+        ManualResetEventSlim communicationGate = new(false);
+        ManualResetEventSlim configurationGate = new(false);
+        ManualResetEventSlim dataGate = new(false);
         int terminalFlag = 0;
         bool connectionEstablished = false;
-        bool communicationReceived = false;
         bool capturing = false;
+        bool waitingForConfiguration = false;
+        LiveSessionStep waitingStep = LiveSessionStep.AguardandoComunicacao;
 
-        void Fail(LiveSessionStep step, string message)
+        void Fail(LiveSessionStep step, string message, LiveSessionFailureKind? failureKind = null)
         {
             if (Interlocked.CompareExchange(ref terminalFlag, 1, 0) == 0)
-                session.Fail(step, message);
+                session.Fail(step, message, failureKind);
 
             phaseGate.Set();
+            communicationGate.Set();
+            configurationGate.Set();
+            dataGate.Set();
         }
 
         parser.ConnectionEstablished += (_, _) =>
@@ -46,13 +56,17 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
         {
             if (!connectionEstablished)
                 Fail(LiveSessionStep.Conectando, $"Falha ao conectar no dispositivo: {e.Argument1?.Message ?? "erro desconhecido"}.");
+            else if (waitingForConfiguration)
+                Fail(waitingStep, "Conexão perdida antes do recebimento do Configuration Frame.");
             else
                 Fail(LiveSessionStep.CapturandoDados, "Conexão perdida durante a captura.");
         };
 
         parser.ConnectionTerminated += (_, _) =>
         {
-            if (capturing)
+            if (waitingForConfiguration)
+                Fail(waitingStep, "Conexão encerrada antes do recebimento do Configuration Frame.");
+            else if (capturing)
                 Fail(LiveSessionStep.CapturandoDados, "Conexão perdida durante a captura.");
         };
 
@@ -60,20 +74,23 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
         {
             session.SetConfiguration(LiveDtoMapper.BuildConfiguration(e.Argument));
 
-            // Does NOT signal communicationReceived: with AutoStartDataParsingSequence (GSF default),
-            // this config frame only triggers the parser to send EnableRealTimeData next - actual
-            // continuous data streaming starts some round-trips later. Gating on this frame used to
-            // start the CapturandoDados clock too early, burning part of the fixed capture window as
-            // dead time before any data frame arrived and silently deflating the measured FPS.
+            // Signals only the CFG latches, NOT dataGate: with AutoStartDataParsingSequence (GSF
+            // default), this config frame only triggers the parser to send EnableRealTimeData next -
+            // actual continuous data streaming starts some round-trips later. Gating the capture start
+            // on this frame used to burn part of the fixed capture window as dead time before any data
+            // frame arrived and silently deflate the measured FPS.
+            communicationGate.Set();
+            configurationGate.Set();
         };
+
+        // Any raw frame (even one the parser cannot decode yet because the CFG is missing) proves the
+        // device is talking, which ends the AguardandoComunicacao step.
+        parser.ReceivedFrameBufferImage += (_, _) => communicationGate.Set();
 
         parser.ReceivedDataFrame += (_, e) =>
         {
-            if (!communicationReceived)
-            {
-                communicationReceived = true;
-                phaseGate.Set();
-            }
+            communicationGate.Set();
+            dataGate.Set();
 
             if (capturing)
                 RecordDataFrame(session, e.Argument);
@@ -104,11 +121,88 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
                 return;
             }
 
-            // Phase 2: AguardandoComunicacao - connected, now wait for the first frame of any kind.
-            phaseGate.Reset();
+            // Phase 2: AguardandoComunicacao - connected, wait for the first frame of any kind, but no
+            // longer than the initial CFG wait: a device that stays silent until it is commanded must
+            // reach the forced send instead of timing out here.
             session.AdvanceStep(LiveSessionStep.AguardandoComunicacao);
+            waitingForConfiguration = true;
+            DateTime initialWaitStart = DateTime.UtcNow;
 
-            signaled = phaseGate.Wait(TimeSpan.FromSeconds(request.MinCommunicationWaitSeconds), cancellationToken);
+            communicationGate.Wait(TimeSpan.FromSeconds(request.CfgInitialWaitSeconds), cancellationToken);
+
+            if (Volatile.Read(ref terminalFlag) == 1)
+                return;
+
+            // Phase 3: RecebimentoCfg - the CFG is needed to decode any data frame. Wait out what is left
+            // of the initial wait for a spontaneous CFG; if it never arrives, force it.
+            waitingStep = LiveSessionStep.RecebimentoCfg;
+            session.AdvanceStep(LiveSessionStep.RecebimentoCfg);
+
+            TimeSpan remainingInitialWait = TimeSpan.FromSeconds(request.CfgInitialWaitSeconds) - (DateTime.UtcNow - initialWaitStart);
+
+            if (remainingInitialWait < TimeSpan.Zero)
+                remainingInitialWait = TimeSpan.Zero;
+
+            bool configurationReceived = configurationGate.Wait(remainingInitialWait, cancellationToken);
+            CfgReceiveMode receiveMode = CfgReceiveMode.Automatico;
+
+            if (Volatile.Read(ref terminalFlag) == 1)
+                return;
+
+            if (!configurationReceived)
+            {
+                if (!parser.DeviceSupportsCommands)
+                {
+                    Fail(
+                        LiveSessionStep.RecebimentoCfg,
+                        "Falha ao enviar o comando Send Configuration Frame: o dispositivo não aceita comandos nesta conexão.",
+                        LiveSessionFailureKind.FalhaEnvioComando);
+
+                    return;
+                }
+
+                for (int attempt = 1; attempt <= request.CfgMaxAttempts && !configurationReceived; attempt++)
+                {
+                    try
+                    {
+                        // Same command the desktop app's auto-start sequence uses (ConfigurationFrameVersion
+                        // defaults to "latest"), so the device answers exactly as it would for the desktop tool.
+                        parser.SendDeviceCommand(parser.ConfigurationFrameVersion);
+                    }
+                    catch (Exception ex)
+                    {
+                        Fail(
+                            LiveSessionStep.RecebimentoCfg,
+                            $"Falha ao enviar o comando Send Configuration Frame (tentativa {attempt} de {request.CfgMaxAttempts}): {ex.Message}.",
+                            LiveSessionFailureKind.FalhaEnvioComando);
+
+                        return;
+                    }
+
+                    receiveMode = CfgReceiveMode.SendCfg;
+                    configurationReceived = configurationGate.Wait(TimeSpan.FromSeconds(request.CfgRetryIntervalSeconds), cancellationToken);
+
+                    if (Volatile.Read(ref terminalFlag) == 1)
+                        return;
+                }
+
+                if (!configurationReceived)
+                {
+                    Fail(
+                        LiveSessionStep.RecebimentoCfg,
+                        $"Configuration Frame não recebido após {request.CfgMaxAttempts} tentativa(s) de envio do comando.",
+                        LiveSessionFailureKind.CfgNaoRecebido);
+
+                    return;
+                }
+            }
+
+            waitingForConfiguration = false;
+            session.SetReceiveMode(receiveMode);
+
+            // With the CFG in hand, wait for the first data frame (same ceiling as before this step
+            // existed) so the capture clock starts at the first frame and never deflates the FPS.
+            signaled = dataGate.Wait(TimeSpan.FromSeconds(request.MinCommunicationWaitSeconds), cancellationToken);
 
             if (Volatile.Read(ref terminalFlag) == 1)
                 return;
@@ -119,7 +213,7 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
                 return;
             }
 
-            // Phase 3: CapturandoDados - accumulate measurements for the capture window.
+            // Phase 4: CapturandoDados - accumulate measurements for the capture window.
             phaseGate.Reset();
             DateTime captureStartTime = DateTime.UtcNow;
             capturing = true;
@@ -133,7 +227,7 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
 
             DateTime captureEndTime = DateTime.UtcNow;
 
-            // Phase 4: EncerrandoCaptura
+            // Phase 5: EncerrandoCaptura
             session.AdvanceStep(LiveSessionStep.EncerrandoCaptura);
 
             try

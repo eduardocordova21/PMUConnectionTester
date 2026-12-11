@@ -16,6 +16,56 @@ namespace PMUConnectionTester.Api.Tests.Engine.Live;
 public class LiveSessionTests
 {
     [TestMethod]
+    public void ToStatusDto_NewSession_HasNoReceiveModeNorFailureKind()
+    {
+        LiveSession session = new();
+
+        LiveSessionStatusDto status = session.ToStatusDto();
+
+        Assert.IsNull(status.ReceiveMode);
+        Assert.IsNull(status.FailureKind);
+    }
+
+    [DataTestMethod]
+    [DataRow(CfgReceiveMode.Automatico)]
+    [DataRow(CfgReceiveMode.SendCfg)]
+    public void SetReceiveMode_ReflectedInStatusDto(CfgReceiveMode mode)
+    {
+        LiveSession session = new();
+
+        session.SetReceiveMode(mode);
+
+        Assert.AreEqual(mode, session.ToStatusDto().ReceiveMode);
+    }
+
+    [DataTestMethod]
+    [DataRow(LiveSessionFailureKind.CfgNaoRecebido)]
+    [DataRow(LiveSessionFailureKind.FalhaEnvioComando)]
+    public void Fail_WithFailureKind_ReportsKindStepAndMessageSeparately(LiveSessionFailureKind kind)
+    {
+        LiveSession session = new();
+
+        session.Fail(LiveSessionStep.RecebimentoCfg, "mensagem", kind);
+
+        LiveSessionStatusDto status = session.ToStatusDto();
+        Assert.AreEqual(LiveSessionStatus.Erro, status.Status);
+        Assert.AreEqual(LiveSessionStep.RecebimentoCfg, status.Step);
+        Assert.AreEqual("mensagem", status.ErrorMessage);
+        Assert.AreEqual(kind, status.FailureKind);
+        Assert.IsNotNull(status.FinishedAt);
+    }
+
+    [TestMethod]
+    public void Fail_WithoutFailureKind_LeavesFailureKindNull()
+    {
+        LiveSession session = new();
+
+        session.Fail(LiveSessionStep.Conectando, "falha de conexao");
+
+        Assert.IsNull(session.ToStatusDto().FailureKind);
+    }
+
+    [TestMethod]
     public void Complete_NoMeasurements_ProducesEmptyMeasurementSeries()
     {
         LiveSession session = new();

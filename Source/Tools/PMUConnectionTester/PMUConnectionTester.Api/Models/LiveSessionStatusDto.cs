@@ -13,9 +13,19 @@ public class LiveSessionStatusDto
     public string ErrorMessage { get; set; }
 
     /// <summary>
+    /// Kind of failure when the session errored out in the <see cref="LiveSessionStep.RecebimentoCfg"/> step.
+    /// </summary>
+    public LiveSessionFailureKind? FailureKind { get; set; }
+
+    /// <summary>
     /// UTC timestamp the session reached a terminal state, when it has.
     /// </summary>
     public DateTime? FinishedAt { get; set; }
+
+    /// <summary>
+    /// How the Configuration Frame was received; null until it arrives.
+    /// </summary>
+    public CfgReceiveMode? ReceiveMode { get; set; }
 
     /// <summary>
     /// Identifier of the session.

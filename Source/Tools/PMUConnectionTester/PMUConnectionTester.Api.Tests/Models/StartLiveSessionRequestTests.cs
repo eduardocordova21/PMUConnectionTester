@@ -17,6 +17,40 @@ public class StartLiveSessionRequestTests
         Assert.IsNull(request.FrameRate);
         Assert.IsNull(request.MinCommunicationWaitSeconds);
         Assert.IsNull(request.CaptureDurationSeconds);
+        Assert.IsNull(request.CfgInitialWaitSeconds);
+        Assert.IsNull(request.CfgMaxAttempts);
+        Assert.IsNull(request.CfgRetryIntervalSeconds);
+    }
+
+    [DataTestMethod]
+    [DataRow(nameof(StartLiveSessionRequest.CfgInitialWaitSeconds), 0, false)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgInitialWaitSeconds), 1, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgInitialWaitSeconds), 60, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgInitialWaitSeconds), 61, false)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgMaxAttempts), 0, false)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgMaxAttempts), 1, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgMaxAttempts), 10, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgMaxAttempts), 11, false)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 0, false)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 1, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 30, true)]
+    [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 31, false)]
+    public void Validate_CfgSettingsRange_RejectsOutOfRangeOnly(string property, int value, bool expectedValid)
+    {
+        StartLiveSessionRequest request = new()
+        {
+            TransportProtocol = "Tcp",
+            Host = "10.20.30.40",
+            Port = 4712,
+            PhasorProtocol = "IEEEC37_118V2"
+        };
+
+        typeof(StartLiveSessionRequest).GetProperty(property).SetValue(request, value);
+
+        List<ValidationResult> results = Validate(request);
+
+        Assert.AreEqual(expectedValid, results.Count == 0);
+        Assert.AreEqual(!expectedValid, results.Exists(r => r.MemberNames.Contains(property)));
     }
 
     [TestMethod]

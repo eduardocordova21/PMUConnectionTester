@@ -4,8 +4,12 @@ using GSF.Communication;
 using GSF.PhasorProtocols;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 
 namespace PMUConnectionTester.Api.Tests.Engine.Live;
 
@@ -71,6 +75,10 @@ public class LiveCaptureEngineTests
         Assert.AreEqual(LiveSessionStatus.Concluida, status.Status, status.ErrorMessage);
         Assert.AreEqual(LiveSessionStep.Concluido, status.Step);
 
+        // The sample capture carries its own CFG, so no device command is involved: Automatico.
+        Assert.AreEqual(CfgReceiveMode.Automatico, status.ReceiveMode);
+        Assert.IsNull(status.FailureKind);
+
         Assert.IsTrue(session.TryGetConfiguration(out PmuConfigurationDto configuration));
         Assert.AreEqual("Success", configuration.Result);
         Assert.IsTrue(configuration.Cells.Count > 0);
@@ -105,6 +113,76 @@ public class LiveCaptureEngineTests
         // sample.Timestamp.
         Assert.AreNotEqual(default(DateTime), sample.ReceivedAtUtc);
         Assert.IsTrue(deviceSeries.Measurements.All(m => m.ReceivedAtUtc != default(DateTime)));
+    }
+
+    [TestMethod]
+    public void Run_DeviceNeverSendsConfigurationFrame_ForcesCommandThenFailsAtRecebimentoCfg()
+    {
+        // A TCP peer that accepts the connection and then stays silent, like a PMU/PDC that only
+        // answers after it is commanded. Everything the engine writes is counted.
+        TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        long receivedBytes = 0;
+
+        Task peer = Task.Run(() =>
+        {
+            try
+            {
+                using System.Net.Sockets.TcpClient client = listener.AcceptTcpClient();
+                byte[] buffer = new byte[1024];
+                NetworkStream stream = client.GetStream();
+                int read;
+
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    System.Threading.Interlocked.Add(ref receivedBytes, read);
+            }
+            catch (Exception)
+            {
+                // Listener stopped or connection reset at the end of the test.
+            }
+        });
+
+        try
+        {
+            LiveCaptureRequest request = new()
+            {
+                PhasorProtocol = PhasorProtocol.IEEEC37_118V2,
+                TransportProtocol = TransportProtocol.Tcp,
+                ConnectionString = $"server=127.0.0.1; port={port}; interface=0.0.0.0; islistener=false",
+                DeviceIdCode = 1,
+                FrameRate = 30,
+                MinCommunicationWaitSeconds = 5,
+                CaptureDurationSeconds = 3,
+                CfgInitialWaitSeconds = 1,
+                CfgMaxAttempts = 2,
+                CfgRetryIntervalSeconds = 1
+            };
+
+            LiveSession session = new();
+            LiveCaptureEngine engine = new();
+            Stopwatch stopwatch = Stopwatch.StartNew();
+
+            engine.Run(session, request);
+
+            stopwatch.Stop();
+            LiveSessionStatusDto status = session.ToStatusDto();
+
+            Assert.AreEqual(LiveSessionStatus.Erro, status.Status);
+            Assert.AreEqual(LiveSessionStep.RecebimentoCfg, status.Step);
+            Assert.AreEqual(LiveSessionFailureKind.CfgNaoRecebido, status.FailureKind, status.ErrorMessage);
+            StringAssert.Contains(status.ErrorMessage, "2 tentativa(s)");
+            Assert.IsNull(status.ReceiveMode);
+
+            // Initial wait (1s) + 2 attempts x 1s: the engine really waited out every attempt.
+            Assert.IsTrue(stopwatch.Elapsed >= TimeSpan.FromSeconds(2.5), $"Run ended too early: {stopwatch.Elapsed}.");
+            Assert.IsTrue(System.Threading.Interlocked.Read(ref receivedBytes) > 0, "The peer received no command bytes.");
+        }
+        finally
+        {
+            listener.Stop();
+            peer.Wait(TimeSpan.FromSeconds(2));
+        }
     }
 
     private static LiveCaptureRequest FileRequest(int minCommunicationWaitSeconds = 10, int captureDurationSeconds = 3) => new()
