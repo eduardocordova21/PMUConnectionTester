@@ -135,7 +135,8 @@ public class LiveConnectionTesterController : ApiController
             CaptureDurationSeconds = ApiSettings.ResolveCaptureDurationSeconds(request.CaptureDurationSeconds),
             CfgInitialWaitSeconds = ApiSettings.ResolveCfgInitialWaitSeconds(request.CfgInitialWaitSeconds),
             CfgMaxAttempts = ApiSettings.ResolveCfgMaxAttempts(request.CfgMaxAttempts),
-            CfgRetryIntervalSeconds = ApiSettings.ResolveCfgRetryIntervalSeconds(request.CfgRetryIntervalSeconds)
+            CfgRetryIntervalSeconds = ApiSettings.ResolveCfgRetryIntervalSeconds(request.CfgRetryIntervalSeconds),
+            ConfigurationFrameVersion = request.ConfigurationFrameVersion
         };
 
         try

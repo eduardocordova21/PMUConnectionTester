@@ -33,6 +33,14 @@ public class StartLiveSessionRequest
     public int? CfgRetryIntervalSeconds { get; set; }
 
     /// <summary>
+    /// Configuration Frame version (1, 2 or 3) to request when the device does not send the
+    /// Configuration Frame spontaneously (<c>SendConfigurationFrame1/2/3</c>). When omitted, the
+    /// protocol's "latest version" command is sent, as before.
+    /// </summary>
+    [Range(1, 3)]
+    public int? ConfigurationFrameVersion { get; set; }
+
+    /// <summary>
     /// idCode of the target device.
     /// </summary>
     public ushort DeviceIdCode { get; set; }

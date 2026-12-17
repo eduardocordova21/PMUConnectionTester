@@ -4,6 +4,7 @@ using GSF.Communication;
 using GSF.PhasorProtocols;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -183,6 +184,123 @@ public class LiveCaptureEngineTests
             listener.Stop();
             peer.Wait(TimeSpan.FromSeconds(2));
         }
+    }
+
+    [DataTestMethod]
+    [DataRow(1, DeviceCommand.SendConfigurationFrame1)]
+    [DataRow(2, DeviceCommand.SendConfigurationFrame2)]
+    [DataRow(3, DeviceCommand.SendConfigurationFrame3)]
+    public void ResolveConfigurationFrameCommand_RegisteredVersion_MapsToMatchingCommand(int version, DeviceCommand expected)
+    {
+        DeviceCommand result = LiveCaptureEngine.ResolveConfigurationFrameCommand(version, DeviceCommand.SendLatestConfigurationFrameVersion);
+
+        Assert.AreEqual(expected, result);
+    }
+
+    [DataTestMethod]
+    [DataRow(null)]
+    [DataRow(0)]
+    [DataRow(4)]
+    [DataRow(-1)]
+    public void ResolveConfigurationFrameCommand_NoOrUnknownVersion_KeepsParserDefault(int? version)
+    {
+        DeviceCommand result = LiveCaptureEngine.ResolveConfigurationFrameCommand(version, DeviceCommand.SendLatestConfigurationFrameVersion);
+
+        Assert.AreEqual(DeviceCommand.SendLatestConfigurationFrameVersion, result);
+    }
+
+    [DataTestMethod]
+    [DataRow(1, (ushort)DeviceCommand.SendConfigurationFrame1)]
+    [DataRow(2, (ushort)DeviceCommand.SendConfigurationFrame2)]
+    public void Run_RegisteredConfigurationFrameVersion_SendsThatCommandOnEveryAttempt(int version, ushort expectedCommandWord)
+    {
+        // A silent TCP peer records everything the engine writes, so the command frames (IEEE C37.118:
+        // AA 4x, size, idcode, soc, fracsec, CMD word at offset 14) can be decoded afterwards.
+        TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        List<byte> received = new();
+
+        Task peer = Task.Run(() =>
+        {
+            try
+            {
+                using System.Net.Sockets.TcpClient client = listener.AcceptTcpClient();
+                byte[] buffer = new byte[1024];
+                NetworkStream stream = client.GetStream();
+                int read;
+
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    lock (received)
+                        received.AddRange(buffer.Take(read));
+                }
+            }
+            catch (Exception)
+            {
+                // Listener stopped or connection reset at the end of the test.
+            }
+        });
+
+        try
+        {
+            LiveCaptureRequest request = new()
+            {
+                PhasorProtocol = PhasorProtocol.IEEEC37_118V2,
+                TransportProtocol = TransportProtocol.Tcp,
+                ConnectionString = $"server=127.0.0.1; port={port}; interface=0.0.0.0; islistener=false",
+                DeviceIdCode = 1,
+                FrameRate = 30,
+                MinCommunicationWaitSeconds = 5,
+                CaptureDurationSeconds = 3,
+                CfgInitialWaitSeconds = 1,
+                CfgMaxAttempts = 2,
+                CfgRetryIntervalSeconds = 1,
+                ConfigurationFrameVersion = version
+            };
+
+            LiveSession session = new();
+
+            new LiveCaptureEngine().Run(session, request);
+
+            LiveSessionStatusDto status = session.ToStatusDto();
+            Assert.AreEqual(LiveSessionFailureKind.CfgNaoRecebido, status.FailureKind, status.ErrorMessage);
+
+            byte[] bytes;
+
+            lock (received)
+                bytes = received.ToArray();
+
+            List<ushort> commandWords = DecodeCommandWords(bytes);
+
+            Assert.IsTrue(
+                commandWords.Count(word => word == expectedCommandWord) >= 2,
+                $"Expected at least 2 command frames with CMD 0x{expectedCommandWord:X4}; got [{string.Join(", ", commandWords.Select(word => "0x" + word.ToString("X4")))}].");
+        }
+        finally
+        {
+            listener.Stop();
+            peer.Wait(TimeSpan.FromSeconds(2));
+        }
+    }
+
+    private static List<ushort> DecodeCommandWords(byte[] bytes)
+    {
+        List<ushort> words = new();
+        int offset = 0;
+
+        while (offset + 18 <= bytes.Length && bytes[offset] == 0xAA)
+        {
+            int size = (bytes[offset + 2] << 8) | bytes[offset + 3];
+
+            if (size < 18 || offset + size > bytes.Length)
+                break;
+
+            words.Add((ushort)((bytes[offset + 14] << 8) | bytes[offset + 15]));
+            offset += size;
+        }
+
+        return words;
     }
 
     private static LiveCaptureRequest FileRequest(int minCommunicationWaitSeconds = 10, int captureDurationSeconds = 3) => new()

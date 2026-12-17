@@ -34,6 +34,12 @@ internal class LiveCaptureRequest
     /// </summary>
     public int CfgRetryIntervalSeconds { get; set; } = 3;
 
+    /// <summary>
+    /// Configuration Frame version (1, 2 or 3) to request when forcing the send command; null keeps
+    /// the parser default ("latest version for the protocol").
+    /// </summary>
+    public int? ConfigurationFrameVersion { get; set; }
+
     public string ConnectionString { get; set; }
     public ushort DeviceIdCode { get; set; }
     public int FrameRate { get; set; }

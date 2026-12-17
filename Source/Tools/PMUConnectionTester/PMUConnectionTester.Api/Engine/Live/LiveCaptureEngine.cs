@@ -165,9 +165,10 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
                 {
                     try
                     {
-                        // Same command the desktop app's auto-start sequence uses (ConfigurationFrameVersion
-                        // defaults to "latest"), so the device answers exactly as it would for the desktop tool.
-                        parser.SendDeviceCommand(parser.ConfigurationFrameVersion);
+                        // The version registered for the flow (when sent) maps to SendConfigurationFrame1/2/3,
+                        // like the desktop app's "Configuration Frame Version" setting. Without it, the parser
+                        // default ("latest for the protocol") is sent, as the desktop does with version -1.
+                        parser.SendDeviceCommand(ResolveConfigurationFrameCommand(request.ConfigurationFrameVersion, parser.ConfigurationFrameVersion));
                     }
                     catch (Exception ex)
                     {
@@ -258,6 +259,22 @@ internal class LiveCaptureEngine : ILiveCaptureEngine
         {
             try { parser.Stop(); } catch { /* already stopping/stopped */ }
         }
+    }
+
+    /// <summary>
+    /// Resolves the command used to force the Configuration Frame: the requested version (1, 2 or 3) maps
+    /// to <c>SendConfigurationFrame1/2/3</c>, mirroring the desktop app's "Configuration Frame Version"
+    /// setting; null or any other value keeps the parser default (latest version for the protocol).
+    /// </summary>
+    internal static DeviceCommand ResolveConfigurationFrameCommand(int? requestedVersion, DeviceCommand parserDefault)
+    {
+        return requestedVersion switch
+        {
+            1 => DeviceCommand.SendConfigurationFrame1,
+            2 => DeviceCommand.SendConfigurationFrame2,
+            3 => DeviceCommand.SendConfigurationFrame3,
+            _ => parserDefault
+        };
     }
 
     private static void RecordDataFrame(LiveSession session, IDataFrame frame)

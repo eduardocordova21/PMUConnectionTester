@@ -20,6 +20,7 @@ public class StartLiveSessionRequestTests
         Assert.IsNull(request.CfgInitialWaitSeconds);
         Assert.IsNull(request.CfgMaxAttempts);
         Assert.IsNull(request.CfgRetryIntervalSeconds);
+        Assert.IsNull(request.ConfigurationFrameVersion);
     }
 
     [DataTestMethod]
@@ -35,6 +36,10 @@ public class StartLiveSessionRequestTests
     [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 1, true)]
     [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 30, true)]
     [DataRow(nameof(StartLiveSessionRequest.CfgRetryIntervalSeconds), 31, false)]
+    [DataRow(nameof(StartLiveSessionRequest.ConfigurationFrameVersion), 0, false)]
+    [DataRow(nameof(StartLiveSessionRequest.ConfigurationFrameVersion), 1, true)]
+    [DataRow(nameof(StartLiveSessionRequest.ConfigurationFrameVersion), 3, true)]
+    [DataRow(nameof(StartLiveSessionRequest.ConfigurationFrameVersion), 4, false)]
     public void Validate_CfgSettingsRange_RejectsOutOfRangeOnly(string property, int value, bool expectedValid)
     {
         StartLiveSessionRequest request = new()
